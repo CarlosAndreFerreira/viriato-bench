@@ -191,6 +191,27 @@ ambos `top_p 0.95`, v1-polygon e v2-solar, K=3, batch `oc-temp-k3`. Os
 harnesses pi/pi-sol/prime-agent **não** são alterados: as runs já feitas
 ficam como estão e são reinterpretadas em `RESULTS.md` 6.7.
 
+### 2.5 Isolamento do verificador (nota de 2026-12-17)
+
+Até esta data o agente corria dentro do repositório, com Bash, e conseguia ler
+e correr `tasks/*/verify.py`, `tasks/*/score.sh` e `verify/reference_*`. Em
+pelo menos duas runs da grelha nuclear o Claude correu o verificador antes de
+entregar (`RESULTS.md` §6.8). Este protocolo nunca o proibiu por escrito, mas a
+métrica da §4 é pass@1, e um pass confirmado no verificador antes da entrega
+não o é.
+
+A partir desta data:
+
+- O agente corre num `bubblewrap` em que o repositório está vazio, exceto a
+  pasta da run e `harness/` (`harness/isolate.sh`). O resto do sistema fica
+  como estava: mesmas ferramentas, mesmo `HOME`, mesma rede.
+- `ISOLATE=bwrap` é o modo dos batches que se citam. `ISOLATE=off` existe para
+  reproduzir os batches antigos e fica registado em `logs/<batch>/ISOLATION`.
+- **Os batches novos não são comparáveis célula a célula com os antigos.** Além
+  de o verificador deixar de estar ao alcance, o agente deixa de ver um
+  repositório git à volta da pasta da run, e isso muda o que o claude-code põe
+  no pedido.
+
 ## 3. Tarefas
 
 Cada tarefa tem: `PROMPT.md` (enviado verbatim aos dois lados), `fixture/`

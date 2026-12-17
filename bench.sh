@@ -11,6 +11,9 @@
 #   BATCH_ID=fase2-run2 SIDES=qwen ./bench.sh     # nomeia o batch (2a+ passagem;
 #                                                  # score.py so agrega o mais recente)
 #   SIDES="qwen qwen3-coder qwen3.8-flash-next" K=3 ./bench.sh   # varios modelos locais
+#   ISOLATE=bwrap ./bench.sh                      # exige o isolamento do verificador
+#                                                  # (auto por omissao; off = como antes
+#                                                  # de 2026-12-17, ver harness/isolate.sh)
 #
 # Requisitos: o CLI do agente, pytest, timeout (coreutils). jq e opcional.
 
@@ -73,6 +76,10 @@ PERM_MODE="${PERM_MODE:-acceptEdits}"  # IDENTICO nos dois lados
 BATCH_ID="${BATCH_ID:-$(date +%Y%m%dT%H%M%S)-$$}"
 
 command -v timeout >/dev/null || { echo "falta timeout (coreutils)"; exit 1; }
+# O agente nao ve tasks/, verify/, nem runs e logs de outras celulas: ver
+# harness/isolate.sh e RESULTS.md 6.8.
+source "$ROOT/harness/isolate.sh"
+iso_init || exit 1
 # Pastas e logs arrumados por batch. Ate 2026-09-24 o nome era so
 # agent-side-task-k: correr a mesma celula noutro batch fazia rm -rf da pasta
 # e reescrevia os logs do batch anterior, e perderam-se assim as provas de seis
@@ -83,6 +90,13 @@ RUN_ROOT="$RUNS_DIR/$BATCH_DIR"
 LOG_ROOT="$LOGS_DIR/$BATCH_DIR"
 mkdir -p "$RUN_ROOT" "$LOG_ROOT"
 echo "batch: $BATCH_ID"
+echo "$ISOLATION" > "$LOG_ROOT/ISOLATION"
+if [[ "$ISOLATION" == bwrap ]]; then
+  echo "isolamento: bwrap (o agente so ve a pasta da run e harness/)"
+else
+  echo "!! isolamento: DESLIGADO - o agente consegue ler e correr tasks/*/verify.py e verify/reference_*."
+  echo "!! Um pass deste batch nao e um pass as cegas (RESULTS.md 6.8). Instala o bubblewrap ou usa ISOLATE=bwrap."
+fi
 [[ -n "$CC_EFFORT" && "$AGENT" == claude-code ]] && echo "claude-code --effort $CC_EFFORT"
 [[ -n "$CC_TOOLS" && "$AGENT" == claude-code ]] && echo "claude-code --tools $CC_TOOLS"
 [[ -n "$CC_SYSTEM_PROMPT_FILE" && "$AGENT" == claude-code ]] && echo "claude-code --system-prompt de $CC_SYSTEM_PROMPT_FILE"
@@ -143,7 +157,8 @@ invoke_agent() {
         [[ -n "$CC_EFFORT" ]] && mf+=(--effort "$CC_EFFORT")
         [[ -n "$CC_TOOLS" ]] && mf+=(--tools "$CC_TOOLS")
         [[ -n "$CC_SYSTEM_PROMPT_FILE" ]] && mf+=(--system-prompt "$(cat "$CC_SYSTEM_PROMPT_FILE")")
-        timeout "$TIMEOUT_S" claude -p "$prompt" "${mf[@]}" \
+        iso_setup
+        "${ISO[@]}" timeout "$TIMEOUT_S" claude -p "$prompt" "${mf[@]}" \
           --output-format json --allowedTools "$TOOLS" --permission-mode "$PERM_MODE"
       else
         local model; model="$(local_model_for "$side")"
@@ -154,7 +169,8 @@ invoke_agent() {
         [[ -n "$CC_EFFORT" ]] && ef=(--effort "$CC_EFFORT")
         [[ -n "$CC_TOOLS" ]] && ef+=(--tools "$CC_TOOLS")
         [[ -n "$CC_SYSTEM_PROMPT_FILE" ]] && ef+=(--system-prompt "$(cat "$CC_SYSTEM_PROMPT_FILE")")
-        timeout "$TIMEOUT_S" claude -p "$prompt" --model "$model" "${ef[@]}" \
+        iso_setup
+        "${ISO[@]}" timeout "$TIMEOUT_S" claude -p "$prompt" --model "$model" "${ef[@]}" \
           --output-format json --allowedTools "$TOOLS" --permission-mode "$PERM_MODE"
       fi
       ;;
@@ -180,9 +196,10 @@ invoke_agent() {
         "$OLLAMA_URL" "$model" "$temp" "$topp" > "$cfg"
       local t0 rc
       t0=$(( $(date +%s%N) / 1000000 ))
+      iso_setup "$cfg"
       env OPENCODE_CONFIG="$cfg" OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
         OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
-        timeout "$TIMEOUT_S" opencode run "$prompt" --pure --auto --thinking --format json \
+        "${ISO[@]}" timeout "$TIMEOUT_S" opencode run "$prompt" --pure --auto --thinking --format json \
           -m "ollama/$model" < /dev/null > "$PI_EVENTS_FILE"
       rc=$?
       python3 "$ROOT/harness/opencode/oc_summary.py" "$PI_EVENTS_FILE" "$(( $(date +%s%N) / 1000000 - t0 ))" "$rc"
@@ -249,9 +266,13 @@ invoke_agent() {
           "$provider" "$model" > "$cfg_dir/sol-pi.json"
       fi
       local events="$PI_EVENTS_FILE" t0 rc
+      # O pi-sol escreve a sessao e le a config gerada por run em logs/: sao as
+      # unicas pastas de logs que o agente ve, e sao so as desta celula.
+      [[ "$AGENT" == pi-sol ]] && mkdir -p "$PI_EVENTS_FILE.sessions"
+      iso_setup "$PI_EVENTS_FILE.agent" "$PI_EVENTS_FILE.sessions"
       t0=$(( $(date +%s%N) / 1000000 ))
       env "$cfg_var=$cfg_dir" PI_OFFLINE=1 PI_TELEMETRY=0 PRIME_AGENT_TELEMETRY=0 \
-        timeout "$TIMEOUT_S" "$bin" -p "$prompt" --mode json \
+        "${ISO[@]}" timeout "$TIMEOUT_S" "$bin" -p "$prompt" --mode json \
           --provider "$provider" --model "$model" --thinking "$PI_THINKING" \
           --tools "$tools" \
           --no-extensions --no-skills --no-prompt-templates \
@@ -308,6 +329,15 @@ run_one() {
 
   local timeout_hit=0
   [[ "$agent_exit" -eq 124 ]] && timeout_hit=1
+
+  # O agente nomeou um ficheiro que so existe do lado de quem pontua? Com o
+  # isolamento ligado nao o consegue abrir; fica registado de qualquer forma,
+  # porque o claude-code so guarda a mensagem final e e ai que isto se ve.
+  local refs; refs="$(iso_checker_refs "$log" "$log.events.jsonl")"
+  if [[ -n "$refs" ]]; then
+    printf '%s\n' "$refs" > "$log.checker-ref"
+    echo "    !! o agente referiu o verificador ou uma referencia (isolamento: $ISOLATION) - ver $log.checker-ref"
+  fi
 
   t1=$(date +%s); wall=$((t1 - t0))
 

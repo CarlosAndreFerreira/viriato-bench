@@ -280,7 +280,8 @@ AGENT=prime-agent SIDES=qwen TASKS=v1-polygon K=1 ./bench.sh
   deixa de enviar o parâmetro e o Ollama raciocina por omissão (ver
   `RESULTS.md` §6.1).
 - O Prime Agent corre **sem** `--autonomous-gate`: um gate com o verificador
-  mostrava ao agente o critério que os outros harnesses não veem.
+  mostrava ao agente o critério que os outros harnesses não devem ver (até
+  2026-12-17 conseguiam vê-lo: `RESULTS.md` §6.8).
 - Nenhum dos dois tem modo de permissões. O `ipython` do Prime Agent corre com
   as permissões do utilizador — ver a nota de sandbox abaixo.
 - O lado `claude` com estes harnesses precisa de `ANTHROPIC_API_KEY` e é pago
@@ -352,7 +353,23 @@ continua bonita.
 Isto não é cerimónia. Um checker que ninguém consegue passar não mede
 capacidade, mede a tua especificação mal escrita; e um que aceita tudo não mede
 nada. As referências ficam fora de `tasks/` de propósito: o `bench.sh` só copia
-`tasks/<task>/fixture/` para o run dir, portanto o agente nunca as vê.
+`tasks/<task>/fixture/` para o run dir.
+
+**Isso não chegava para o agente não as ver.** Até 2026-12-17 o agente corria
+dentro do repositório, com Bash, e tinha o verificador e as referências a dois
+diretórios de distância; em pelo menos duas runs o Claude correu o verificador
+antes de entregar (`RESULTS.md` §6.8). Agora o `bench.sh` corre o agente num
+`bubblewrap` em que o repositório está vazio, exceto a pasta da run e
+`harness/`:
+
+```bash
+make check-isolation      # prova-o com um agente falso (precisa de bubblewrap)
+ISOLATE=bwrap ./bench.sh  # exige o isolamento; sem bwrap não arranca
+```
+
+Por omissão (`ISOLATE=auto`) o isolamento liga-se se o `bubblewrap` funcionar,
+e o `bench.sh` avisa quando não liga. Um batch sem isolamento não dá um pass às
+cegas.
 
 ---
 
