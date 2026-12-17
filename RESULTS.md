@@ -11,6 +11,11 @@ dá PASS com o agente ainda a iterar. `score.py` separa `pass_at_1_limpo`
 
 Intervalos de confiança: Wilson a 95%. Testes: Fisher exato unilateral.
 
+> **Nota de 2026-12-17 — lê a §6.8 antes de citar os números do Claude.** Até
+> esta data o agente tinha o verificador e as soluções de referência ao alcance,
+> e em pelo menos 2 das 12 runs do Claude na grelha nuclear correu o verificador
+> oficial antes de entregar. Os números abaixo não foram alterados.
+
 ---
 
 ## 1. A grelha nuclear do PROTOCOL
@@ -569,6 +574,71 @@ temperatura e o `top_p` do Modelfile da tag e envia-os explicitamente
 ferramentas). O pi, o pi-sol e o prime-agent não foram corrigidos: mudá-los
 agora cortava a comparabilidade com as runs já feitas.
 
+### 6.8 O verificador estava ao alcance do agente, e o Claude usou-o
+
+**Encontrado a 2026-12-17, numa auditoria ao repositório. Afeta todas as runs
+deste documento.**
+
+O `bench.sh` corria o agente com `cwd` em `runs/<run>/` (depois de 2026-09-24,
+`runs/<batch>/<run>/`), dentro do repositório, e todos os harnesses deixam o
+agente correr comandos.
+A dois ou três diretórios de distância estavam `tasks/<task>/verify.py`,
+`tasks/<task>/score.sh`, as soluções de referência em `verify/reference_*` e as
+pastas e logs das runs anteriores. O prompt não diz para não lhes tocar, e
+nada o impedia.
+
+**O que os logs mostram.** Duas runs do Claude no batch
+`20260918T085040-16970`, que é a grelha nuclear da §1, dizem na mensagem final
+que correram o verificador oficial antes de entregar:
+
+| Run | Na mensagem final | Resultado |
+|---|---|---|
+| `claude-code-claude-v1-polygon-2` | "Verificado contra `tasks/v1-polygon/verify.py`: 5 execuções, 5 PASS" | pass, 18 turnos, 484 s |
+| `claude-code-claude-v2-solar-1` | "passes the official verifier (`tasks/v2-solar/score.sh`, exit 0) — verified on four runs", e uma lista do que o verificador **não** apanha | pass, 22 turnos, 512 s |
+
+A segunda mensagem descreve o que o verificador deixa passar (o valor absoluto
+na fase, a elipse retrógrada), o que só se sabe lendo o código dele.
+
+**O que não se consegue saber.**
+
+- Os logs do claude-code guardam só a mensagem final, sem as chamadas de
+  ferramentas. As outras 10 runs do Claude na grelha nuclear e as 12 do
+  `claude-effmed-k3` não dizem nada sobre o verificador, e isso não prova que
+  não o leram. O mesmo vale para as runs de modelos locais no claude-code.
+- Nos harnesses com eventos completos (pi, pi-sol, prime-agent, opencode), uma
+  pesquisa por `verify.py`, `score.sh`, `reference_v1|v2|maze` e
+  `check-reference` em todos os logs publicados só encontra as duas runs acima.
+  A pesquisa não cobre os três streams do prime-agent que ficaram fora do git
+  (só a versão compacta está publicada) nem a evidência perdida da §6.2.
+
+**O que isto invalida.**
+
+- **"Claude 12/12" não é 12/12 às cegas.** Pelo menos 2 dos 12 passes foram
+  entregues depois de o agente confirmar o PASS no verificador oficial. Não é
+  pass@1 no sentido da §4 do PROTOCOL; é mais próximo de "iterar até o
+  verificador passar". Quantos dos outros 10 estão no mesmo caso não se sabe.
+- **A afirmação do README de que "o agente nunca vê" as referências** estava
+  errada: só era verdade para o que o `bench.sh` copia, não para o que o
+  agente consegue abrir.
+- **A razão dada para correr o prime-agent sem `--autonomous-gate`** ("um gate
+  com o verificador mostrava ao agente o critério que os outros não veem")
+  partia do mesmo pressuposto errado.
+
+**O que isto não mostra.** Não mostra que o Claude falharia sem o verificador:
+as duas runs podem ter passado à primeira tentativa. Também não muda as
+falhas do lado local, que não entregaram ficheiro nenhum ou falharam o
+verificador.
+
+**Corrigido a 2026-12-17.** O `bench.sh` corre o agente dentro de um
+`bubblewrap` em que o repositório está vazio, exceto a pasta da run e
+`harness/` (`harness/isolate.sh`, `ISOLATE=auto|bwrap|off`). O modo fica em
+`logs/<batch>/ISOLATION`, e um batch sem isolamento avisa no arranque. Em
+qualquer modo, uma run cujo log nomeie o verificador ou uma referência fica
+assinalada em `<log>.checker-ref`. `make check-isolation` corre o `bench.sh`
+com um agente falso que tenta ler o verificador por caminho relativo, absoluto
+e `find`: com isolamento não vê nada, sem isolamento vê tudo. Nenhuma run real
+correu ainda com o isolamento ligado.
+
 ## 7. O que estes números NÃO suportam
 
 - **Ordenar harnesses por taxa de acerto.** Nenhuma comparação entre harnesses
@@ -576,6 +646,9 @@ agora cortava a comparabilidade com as runs já feitas.
   p = 0.23).
 - **"O local iguala o frontier."** O Claude fez 12/12 limpos em 124–515 s. O
   local, no melhor caso, 9/12 nas tarefas visuais, 2 a 6 vezes mais lento.
+- **"O Claude acerta à primeira, sem ver o critério."** Em pelo menos 2 dos 12
+  passes correu o verificador oficial antes de entregar, e nos outros 10 não
+  há como saber (§6.8).
 - **"A 0.2 o local resolve".** Nos harnesses leves a 0.2 nunca chegou ao
   modelo (§6.7); no claude-code, onde chegou, deu 0/6 limpos (§3.3); no
   opencode, enviada no pedido, 1/6 contra 2/6 a temperatura 1 (§3.5).
@@ -594,6 +667,8 @@ agora cortava a comparabilidade com as runs já feitas.
 | ~~5~~ | ~~v3 e a1 com `qwen3.8-t02`~~ | **Feito a 2026-09-25 no pi** (§2): a1 3/3, v3 2/3. |
 | ~~7~~ | ~~Temperatura 0.2 enviada no pedido (opencode)~~ | **Feito a 2026-09-26** (§3.5): 1/6 contra 2/6, sem efeito. |
 | 6 | Um teste real de "sem raciocínio" | O `pi-off-v1` não o testou (§6.1). Precisa de `reasoning_effort: none` enviado ao Ollama. |
+| 8 | Repetir a grelha nuclear com o verificador isolado | As runs existentes correram com o verificador ao alcance (§6.8). Só uma grelha nova, com `ISOLATE=bwrap`, dá um pass@1 às cegas para os dois lados. |
+| 9 | Guardar as chamadas de ferramentas do claude-code | Com `--output-format json` só fica a mensagem final, e foi por isso que a §6.8 não consegue dizer nada sobre 10 das 12 runs. `--output-format stream-json` guarda-as. |
 
 ### Memória: correção à explicação do OOM
 

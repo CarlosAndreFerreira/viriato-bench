@@ -1,4 +1,4 @@
-.PHONY: setup smoke claude qwen score dash slides arena check-reference clean
+.PHONY: setup smoke claude qwen score dash slides arena check-reference check-isolation clean
 
 setup:            ## verifica o ambiente
 	./setup.sh
@@ -36,6 +36,10 @@ check-reference:  ## prova que os 3 checkers sao passaveis (V1, V2, V3)
 	@cd /tmp/lb-ref/v3 && python3 $(CURDIR)/tasks/v3-viriato/verify.py
 	@cd /tmp/lb-ref/v1 && python3 $(CURDIR)/tasks/v1-polygon/verify.py
 	@cd /tmp/lb-ref/v2 && python3 $(CURDIR)/tasks/v2-solar/verify.py
+	@rm -rf /tmp/lb-ref   # copias das solucoes de referencia: nao ficam onde um agente as encontre
+
+check-isolation:  ## prova que o agente nao ve o verificador nem as referencias (precisa de bwrap)
+	@bash harness/test_isolation.sh
 
 clean:            ## apaga runs e logs, mantem results.csv
 	rm -rf runs logs

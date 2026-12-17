@@ -25,6 +25,13 @@ jobs:
           cd /tmp/lb-ref/v3 && python "$GITHUB_WORKSPACE/tasks/v3-viriato/verify.py"
       - name: Scoring runs on the committed results
         run: python score.py > /dev/null
+      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor; allow them on this throwaway runner.
+      - name: The agent cannot see the checker or the references
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          make check-isolation
 
   browser:
     name: Browser checkers (V1, V2)
