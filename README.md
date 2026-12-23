@@ -1,3 +1,5 @@
+![Viriato Bench: two bars with error bars, beside two lanes of paired runs](docs/images/header.svg)
+
 # Viriato Bench
 
 [![CI](https://github.com/CarlosAndreFerreira/viriato-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/CarlosAndreFerreira/viriato-bench/actions/workflows/ci.yml)
